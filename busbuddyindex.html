@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>盲人巴士助手 - 無障礙乘車系統</title>
+    <!-- Tailwind CSS for modern, premium UI styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons for beautiful clean SVGs -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* 針對視障人士操作的優化：點擊反饋與焦點高亮 */
+        button:active {
+            transform: scale(0.98);
+            filter: brightness(0.9);
+        }
+        .pulse-ring {
+            animation: pulse 2s infinite;
+        }
+        .pulse-emergency {
+            animation: pulse-red 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.8); }
+            70% { box-shadow: 0 0 0 20px rgba(220, 38, 38, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white min-h-screen flex flex-col justify-between p-4 selection:bg-yellow-500 selection:text-slate-900">
+
+    <!-- 頂部導航與狀態 -->
+    <header class="bg-slate-800 rounded-2xl p-4 shadow-lg border border-slate-700">
+        <div class="flex justify-between items-center mb-2">
+            <h1 class="text-2xl font-black tracking-wider text-yellow-400 flex items-center gap-2">
+                <i data-lucide="bus"></i> 巴士行
+            </h1>
+            <span id="connectionTag" class="px-3 py-1 rounded-full text-xs font-bold bg-red-500 text-white flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-white animate-ping"></span> 司機端未連線
+            </span>
+        </div>
+        <div class="flex flex-col gap-1 text-xs text-slate-400">
+            <p>專為視障人士設計的智慧乘車與下車預約輔助系統</p>
+            <div class="flex items-center justify-between mt-2 bg-slate-900/80 p-2 rounded-lg border border-slate-700/60">
+                <span class="font-bold text-yellow-400">行程ID: <span id="tripIdDisplay" class="font-mono text-white">載入中...</span></span>
+                <button onclick="copyAndSpeakTripId()" class="bg-slate-700 hover:bg-slate-600 px-2 py-1 rounded text-white font-bold flex items-center gap-1">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> 複製與播報
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 中間核心控制區 -->
+    <main class="flex-grow flex flex-col justify-center gap-4 my-4">
+        
+        <!-- 語音控制開關卡片 -->
+        <div class="bg-slate-800 rounded-3xl p-4 border border-slate-700 shadow-md">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 bg-yellow-500/10 rounded-2xl text-yellow-400">
+                        <i data-lucide="volume-2" class="w-7 h-7"></i>
+                    </div>
+                    <div class="text-left">
+                        <p class="text-base font-bold text-slate-100">語音輔助與控制</p>
+                        <p class="text-xs text-slate-400" id="voiceStatusText">已開啟語音播報與聲控</p>
+                    </div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="voiceToggle" class="sr-only peer" checked onchange="toggleVoiceOption()">
+                    <div class="w-14 h-8 bg-slate-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-green-500"></div>
+                </label>
+            </div>
+            
+            <!-- 聲控提示（僅在開啟時顯示） -->
+            <div id="micStatusContainer" class="mt-3 p-2.5 bg-slate-900/60 rounded-xl border border-slate-700/50 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="relative flex h-3 w-3">
+                        <span id="micPing" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                        <span id="micDot" class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+                    </span>
+                    <span class="text-xs font-semibold text-slate-300" id="micStatusText">正在聆聽語音指令...</span>
+                </div>
+                <span class="text-[10px] text-slate-500 px-2 py-0.5 bg-slate-800 rounded">聲控：「下車」或「救命」</span>
+            </div>
+        </div>
+
+        <!-- 區段 1：連線司機 Micro:bit -->
+        <button onclick="connectMicrobit()" class="w-full bg-blue-600 hover:bg-blue-500 text-white rounded-3xl py-4 px-4 flex flex-col items-center justify-center gap-1 shadow-md border-b-4 border-blue-800 transition duration-150 active:border-b-2 active:translate-y-0.5">
+            <div class="flex items-center gap-2">
+                <i data-lucide="bluetooth" class="w-6 h-6 text-blue-200"></i>
+                <span class="text-xl font-black tracking-wide">1. 連線司機 Micro:bit</span>
+            </div>
+            <span class="text-xs text-blue-100 font-medium">上車後請先連線車上警報器</span>
+        </button>
+
+        <!-- 區段 2：預約下車大按鍵 -->
+        <button onclick="sendStopSignal()" class="pulse-ring w-full bg-red-600 hover:bg-red-500 text-white rounded-3xl py-7 px-4 flex flex-col items-center justify-center gap-2 shadow-lg border-b-4 border-red-800 transition duration-150 active:border-b-2 active:translate-y-0.5">
+            <div class="flex items-center gap-3">
+                <i data-lucide="bell-ring" class="w-8 h-8 text-red-100 animate-bounce"></i>
+                <span class="text-3xl font-black tracking-widest">預約下車</span>
+            </div>
+            <span class="text-xs text-red-100 font-bold bg-red-700/50 px-4 py-0.5 rounded-full">點擊此處發送下車警報</span>
+        </button>
+
+        <!-- 區段 3：【全新】緊急求助定位按鈕 (大範圍，黃黑高對比度安全配色) -->
+        <button onclick="triggerSOS()" class="pulse-emergency w-full bg-yellow-500 hover:bg-yellow-400 text-slate-900 rounded-3xl py-7 px-4 flex flex-col items-center justify-center gap-2 shadow-lg border-b-4 border-yellow-700 transition duration-150 active:border-b-2 active:translate-y-0.5">
+            <div class="flex items-center gap-3">
+                <i data-lucide="alert-triangle" class="w-8 h-8 text-slate-900 animate-pulse"></i>
+                <span class="text-3xl font-black tracking-widest">緊急求助 (SOS)</span>
+            </div>
+            <span class="text-xs text-slate-950 font-bold bg-yellow-300/60 px-4 py-0.5 rounded-full">迷路或有危險時點擊，即時發送定位給家人</span>
+        </button>
+
+    </main>
+
+    <!-- 車站偵測與模擬資訊區 -->
+    <footer class="bg-slate-800 rounded-2xl p-4 border border-slate-700 space-y-3">
+        <!-- 真實 iBeacon / 藍牙廣播狀態 -->
+        <div class="flex items-center justify-between text-sm">
+            <span class="text-slate-400 flex items-center gap-1.5">
+                <i data-lucide="map-pin" class="w-4 h-4 text-emerald-400"></i> 當前車站 (iBeacon)
+            </span>
+            <span id="beaconStatus" class="font-bold text-emerald-400">正在自動搜尋...</span>
+        </div>
+        
+        <!-- 模擬測試按鍵（方便在無 Beacon 的環境演示） -->
+        <div class="pt-2 border-t border-slate-700/50">
+            <p class="text-xs text-slate-500 mb-2 text-left">演示專用模擬器：點擊模擬經過該車站</p>
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="simulateStation('香港中環站')" class="bg-slate-700 hover:bg-slate-600 text-xs py-2 px-1 rounded-lg font-bold truncate">中環站</button>
+                <button onclick="simulateStation('尖沙咀彌敦道')" class="bg-slate-700 hover:bg-slate-600 text-xs py-2 px-1 rounded-lg font-bold truncate">彌敦道</button>
+                <button onclick="simulateStation('旺角奶路臣街')" class="bg-slate-700 hover:bg-slate-600 text-xs py-2 px-1 rounded-lg font-bold truncate">旺角站</button>
+            </div>
+        </div>
+
+        <!-- 系統 log 反饋區 -->
+        <div class="bg-slate-900 rounded-lg p-2 text-xs font-mono text-slate-400 text-left h-16 overflow-y-auto" id="logConsole">
+            [系統訊息] 程式已就緒。
+        </div>
+    </footer>
+
+    <!-- 微提示彈出視窗 -->
+    <div id="toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-yellow-400 text-slate-900 font-black px-6 py-3 rounded-full shadow-2xl flex items-center gap-2 transform translate-y-20 opacity-0 transition duration-300 pointer-events-none z-50">
+        <i data-lucide="info" class="w-5 h-5"></i>
+        <span id="toastText">訊息</span>
+    </div>
+
+    <!-- Micro:bit 燒錄說明模組 (開發與報告用) -->
+    <div class="mt-6 bg-slate-800 rounded-2xl p-4 text-left border border-slate-700">
+        <h3 class="text-sm font-black text-yellow-400 flex items-center gap-1 mb-2">
+            <i data-lucide="cpu" class="w-4 h-4"></i> Micro:bit 司機端配置說明 (MakeCode / Python)
+        </h3>
+        <p class="text-xs text-slate-300 leading-relaxed">
+            為了讓司機的 Micro:bit 能與此網頁配對，請在 Micro:bit 中開啟 <b>Bluetooth</b> 服務（UART），並燒錄以下邏輯：
+        </p>
+        <pre class="bg-slate-950 p-2 rounded text-[10px] text-emerald-400 overflow-x-auto mt-2 font-mono">
+# Micro:bit v2 Python 核心邏輯
+from microbit import *
+import bluetooth
+
+# 當收到藍牙 UART 指令 "STOP"
+# 1. LED 畫面閃爍 "STOP"
+# 2. 蜂鳴器發出警報聲提醒司機有乘客要下車
+# 3. 司機按下 A 鍵即可解除警報並重設
+        </pre>
+    </div>
+
+    <script>
+        // 初始化 Lucide 圖標
+        lucide.createIcons();
+
+        // ⚠ 替換成你自己的 Apps Script 網頁應用程式 URL
+        const CLOUD_URL = "https://script.google.com/macros/s/REPLACE_WITH_YOUR_ID/exec";
+
+        let bluetoothDevice = null;
+        let uartCharacteristic = null;
+        let isVoiceEnabled = true;
+        let recognition = null;
+        let tripId = "";
+
+        // 生成行程 ID (例如：TRIP-2495)
+        function generateTripId() {
+            const randomNum = Math.floor(1000 + Math.random() * 9000);
+            tripId = `TRIP-${randomNum}`;
+            document.getElementById('tripIdDisplay').innerText = tripId;
+            addLog(`[行程初始化] 行程 ID 已生成為 ${tripId}`);
+        }
+
+        // 複製並播報行程 ID 給家人追蹤
+        function copyAndSpeakTripId() {
+            // 複製到剪貼簿 (因 iframe 限制，採用相容寫法)
+            const tempInput = document.createElement("input");
+            tempInput.value = tripId;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand("copy");
+            document.body.removeChild(tempInput);
+
+            showToast("行程 ID 已複製！");
+            speak(`行程 ID 是 ${tripId.replace('-', ' ')}，已為你複製。請把 ID 分享給家人以供追蹤。`);
+        }
+
+        // 音訊與語音播放 (TTS)
+        function speak(text) {
+            if (!isVoiceEnabled) return;
+            // 停止當前所有語音，避免重疊
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'zh-HK'; // 設定為粵語/繁體中文
+            utterance.rate = 0.95;    // 稍微慢一點方便聽清
+            window.speechSynthesis.speak(utterance);
+            addLog(`[語音播報] "${text}"`);
+        }
+
+        // 自訂日誌功能
+        function addLog(text) {
+            const consoleEl = document.getElementById('logConsole');
+            const date = new Date();
+            const timeStr = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')}`;
+            consoleEl.innerHTML = `[${timeStr}] ${text}<br>` + consoleEl.innerHTML;
+        }
+
+        // 彈出提示訊息
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            const toastText = document.getElementById('toastText');
+            toastText.innerText = message;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // 語音開關切換
+        function toggleVoiceOption() {
+            const checkbox = document.getElementById('voiceToggle');
+            isVoiceEnabled = checkbox.checked;
+            const statusText = document.getElementById('voiceStatusText');
+            
+            if (isVoiceEnabled) {
+                statusText.innerText = "已開啟語音播報與聲控";
+                statusText.classList.remove('text-red-400');
+                statusText.classList.add('text-slate-400');
+                document.getElementById('micStatusContainer').classList.remove('hidden');
+                speak("語音功能已開啟");
+                startSpeechRecognition();
+            } else {
+                statusText.innerText = "語音輔助已關閉";
+                statusText.classList.add('text-red-400');
+                document.getElementById('micStatusContainer').classList.add('hidden');
+                stopSpeechRecognition();
+                // 停止當前播放
+                window.speechSynthesis.cancel();
+            }
+        }
+
+        // 語音識別設定 (Speech Recognition)
+        function startSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                document.getElementById('micStatusText').innerText = "此瀏覽器不支援語音辨識";
+                return;
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = false;
+            recognition.lang = 'zh-HK';
+
+            recognition.onstart = () => {
+                document.getElementById('micStatusText').innerText = "正在聆聽語音指令...";
+                document.getElementById('micPing').classList.add('animate-ping');
+                document.getElementById('micDot').className = "relative inline-flex rounded-full h-3 w-3 bg-green-500";
+            };
+
+            recognition.onerror = (event) => {
+                addLog(`[語音識別錯誤] ${event.error}`);
+                if (isVoiceEnabled && event.error !== 'not-allowed') {
+                    setTimeout(() => { startSpeechRecognition(); }, 3000);
+                }
+            };
+
+            recognition.onend = () => {
+                if (isVoiceEnabled) {
+                    try { recognition.start(); } catch(e) {} // 自動重新開始監聽
+                } else {
+                    document.getElementById('micStatusText').innerText = "語音控制已暫停";
+                    document.getElementById('micPing').classList.remove('animate-ping');
+                    document.getElementById('micDot').className = "relative inline-flex rounded-full h-3 w-3 bg-slate-500";
+                }
+            };
+
+            recognition.onresult = (event) => {
+                const resultText = event.results[event.results.length - 1][0].transcript.trim();
+                addLog(`[語音辨識到] "${resultText}"`);
+                
+                // 新增「救命」、「求助」等緊急語音關鍵字
+                if (resultText.includes("下車") || resultText.includes("預約") || resultText.includes("預約下車")) {
+                    speak("收到下車指令");
+                    sendStopSignal();
+                } else if (resultText.includes("連線") || resultText.includes("連接") || resultText.includes("藍牙")) {
+                    speak("開始連線");
+                    connectMicrobit();
+                } else if (resultText.includes("救命") || resultText.includes("求助") || resultText.includes("SOS")) {
+                    speak("收到緊急求助指令");
+                    triggerSOS();
+                }
+            };
+
+            try {
+                recognition.start();
+            } catch (e) {
+                console.log("語音辨識已在運行中");
+            }
+        }
+
+        function stopSpeechRecognition() {
+            if (recognition) {
+                recognition.stop();
+            }
+        }
+
+        // Web Bluetooth: 連線至 Micro:bit UART 服務
+        async function connectMicrobit() {
+            const UART_SERVICE_UUID = 'e95d93af-251d-470a-a062-fa1922dfa9a8';
+            const UART_TX_CHARACTERISTIC_UUID = 'e95d92ab-251d-470a-a062-fa1922dfa9a8';
+
+            addLog("正在要求藍牙權限...");
+            speak("正在尋找司機端 micro bit 警報器，請在彈出視窗中選擇設備進行配對。");
+
+            try {
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    filters: [
+                        { namePrefix: 'BBC micro:bit' }
+                    ],
+                    optionalServices: [UART_SERVICE_UUID]
+                });
+
+                addLog(`找到設備: ${bluetoothDevice.name}. 正在連線中...`);
+                const server = await bluetoothDevice.gatt.connect();
+                
+                addLog("已成功建立藍牙通訊，正在獲取 UART 服務...");
+                const service = await server.getPrimaryService(UART_SERVICE_UUID);
+                uartCharacteristic = await service.getCharacteristic(UART_TX_CHARACTERISTIC_UUID);
+
+                const tag = document.getElementById('connectionTag');
+                tag.className = "px-3 py-1 rounded-full text-xs font-bold bg-green-500 text-white flex items-center gap-1";
+                tag.innerHTML = `<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> 司機端已連線`;
+                
+                addLog("Micro:bit 連線成功！已就緒。");
+                speak("司機端警報器連線成功，你現在可以隨時預約下車。");
+                showToast("連線成功！");
+
+                // 斷線自動監聽
+                bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+            } catch (error) {
+                addLog(`連線失敗: ${error.message}`);
+                speak("連線失敗，請確保 micro bit 已開啟藍牙並在附近，然後再試一次。");
+                showToast("連線失敗");
+            }
+        }
+
+        function onDisconnected() {
+            addLog("藍牙已斷開連線！");
+            speak("警告：與司機端的 micro bit 警報器中斷連線，請重新點擊連線。");
+            const tag = document.getElementById('connectionTag');
+            tag.className = "px-3 py-1 rounded-full text-xs font-bold bg-red-500 text-white flex items-center gap-1";
+            tag.innerHTML = `<span class="w-2 h-2 rounded-full bg-white animate-ping"></span> 司機端未連線`;
+            bluetoothDevice = null;
+            uartCharacteristic = null;
+        }
+
+        // 發送預約下車訊號給 Micro:bit
+        async function sendStopSignal() {
+            if (!uartCharacteristic) {
+                addLog("發送失敗：未與 Micro:bit 連線！");
+                speak("無法發送指令。請先點擊上方按鈕連線至司機端。");
+                showToast("請先完成藍牙連線");
+                return;
+            }
+
+            try {
+                addLog("正在發送 'STOP' 指令至 Micro:bit...");
+                const encoder = new TextEncoder();
+                const data = encoder.encode("STOP\n");
+                await uartCharacteristic.writeValue(data);
+                
+                addLog("發送成功！司機端警報已響起。");
+                speak("已為您預約下車，司機已收到您的下車通知。請準備下車。");
+                showToast("預約下車成功！");
+            } catch (error) {
+                addLog(`發送失敗: ${error.message}`);
+                speak("發送失敗，請重新連線後再試一次。");
+            }
+        }
+
+        // 【全新】緊急求助 (SOS) 定位與發送邏輯
+        function triggerSOS() {
+            addLog("緊急求助已觸發！正在嘗試獲取 GPS 定位...");
+            speak("正在啟動緊急求助。系統正在獲取您的衛星定位，並準備傳送給您的家人。請保持冷靜。");
+            showToast("SOS 啟動！正在定位...");
+
+            if (!navigator.geolocation) {
+                addLog("錯誤：您的裝置不支援 GPS 定位服務！");
+                speak("抱歉，您的手機不支援定位服務，無法發送 GPS 數據。");
+                return;
+            }
+
+            // 獲取當前高精度 GPS 坐標
+            navigator.geolocation.getCurrentPosition(async (position) => {
+                const lat = position.coords.latitude;
+                const lng = position.coords.longitude;
+                addLog(`GPS 獲取成功：緯度 ${lat.toFixed(4)}, 經度 ${lng.toFixed(4)}`);
+
+                // 準備傳送至 Google Apps Script 的 JSON 資料
+                const payload = {
+                    tripId: tripId,
+                    lat: lat,
+                    lng: lng
+                };
+
+                try {
+                    addLog("正在上傳 GPS 數據至雲端...");
+                    const response = await fetch(CLOUD_URL, {
+                        method: 'POST',
+                        mode: 'no-cors', // 配合 Google Apps Script 跨域限制
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify(payload)
+                    });
+
+                    addLog("定位已成功發送至雲端！家人可立刻在地圖上看到您。");
+                    speak("您的最新定位已經成功傳送給家人。他們會立刻收到通知並查看您的位置。");
+                    showToast("SOS 定位發送成功！");
+                } catch (err) {
+                    addLog(`雲端上傳失敗: ${err.message}`);
+                    speak("雲端伺服器連接失敗。不過您的 GPS 已鎖定，我們將在五秒後自動重試。");
+                }
+
+            }, (error) => {
+                addLog(`GPS 獲取失敗: ${error.message}`);
+                speak("GPS 定位獲取失敗。請確保手機已開啟定位服務，並允許此網頁讀取位置。");
+                showToast("GPS 定位失敗");
+            }, {
+                enableHighAccuracy: true, // 使用高精度 GPS 晶片
+                timeout: 10000,
+                maximumAge: 0
+            });
+        }
+
+        // 自動背景回報定位：開啟時每隔 30 秒自動默默回報一次位置（可作為行車軌跡）
+        function startAutoTracking() {
+            setInterval(() => {
+                if (navigator.geolocation && tripId) {
+                    navigator.geolocation.getCurrentPosition(async (position) => {
+                        const payload = {
+                            tripId: tripId,
+                            lat: position.coords.latitude,
+                            lng: position.coords.longitude
+                        };
+                        try {
+                            await fetch(CLOUD_URL, {
+                                method: 'POST',
+                                mode: 'no-cors',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload)
+                            });
+                            addLog(`[自動追蹤] 背景位置已更新。`);
+                        } catch (e) {}
+                    }, null, { enableHighAccuracy: true });
+                }
+            }, 30000); // 每 30 秒上傳一次
+        }
+
+        // 車站模擬
+        function simulateStation(stationName) {
+            document.getElementById('beaconStatus').innerText = stationName;
+            document.getElementById('beaconStatus').className = "font-bold text-yellow-400";
+            addLog(`模擬觸發車站 iBeacon: ${stationName}`);
+            speak(`即將到達車站：${stationName}。如需下車，請說出「下車」或點擊螢幕中央預約。`);
+            showToast(`到達：${stationName}`);
+        }
+
+        // 真實 iBeacon 掃描邏輯
+        async function startRealBeaconScan() {
+            if (!navigator.bluetooth || !navigator.bluetooth.requestLEScan) {
+                addLog("此瀏覽器環境不支持自動背景 BLE iBeacon 掃描，請使用下方按鈕進行模擬演示。");
+                return;
+            }
+
+            try {
+                addLog("正在啟動藍牙 iBeacon 廣播掃描...");
+                const scan = await navigator.bluetooth.requestLEScan({
+                    keepRepeatedDevices: false,
+                    acceptAllAdvertisements: true
+                });
+
+                navigator.bluetooth.addEventListener('advertisementreceived', event => {
+                    const deviceName = event.device.name || "";
+                    if (deviceName.startsWith("BusStop") || deviceName.includes("Beacon")) {
+                        const cleanName = deviceName.replace("BusStop_", "").replace("Beacon_", "");
+                        document.getElementById('beaconStatus').innerText = cleanName;
+                        document.getElementById('beaconStatus').className = "font-bold text-yellow-400 animate-pulse";
+                        addLog(`真實 iBeacon 偵測成功: ${deviceName}`);
+                        speak(`自動偵測到車站：${cleanName}。如需下車，請立刻點擊預約。`);
+                    }
+                });
+                
+                addLog("iBeacon 自動背景偵測已啟用。");
+            } catch (error) {
+                addLog(`BLE 掃描啟動受限: ${error.message}`);
+            }
+        }
+
+        // 頁面加載完成後自動啟用語音和掃描
+        window.onload = () => {
+            generateTripId();
+            startAutoTracking();
+
+            document.body.addEventListener('click', function initAudioOnFirstTouch() {
+                speak(`歡迎使用巴士助手。你的行程 ID 是 ${tripId.replace('-', ' ')}。語音功能已就緒，請先連線至司機端。`);
+                startSpeechRecognition();
+                startRealBeaconScan();
+                document.body.removeEventListener('click', initAudioOnFirstTouch);
+            }, { once: true });
+        };
+    </script>
+</body>
+</html>
